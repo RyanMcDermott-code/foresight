@@ -1,0 +1,58 @@
+{% schema %}
+{
+  "name": "Product Recommendations",
+  "target": "section",
+  "stylesheet": "product-carousel.css",
+  "javascript": "product-carousel.js",
+  "settings": [
+    {
+      "type": "text",
+      "id": "title",
+      "label": "Section Title",
+      "default": "Recommended Products"
+    },
+    {
+      "type": "collection",
+      "id": "fallback_collection",
+      "label": "Fallback Collection",
+      "info": "Products from this collection will be shown if no recommendations are available"
+    },
+    {
+      "type": "range",
+      "id": "number_of_products",
+      "min": 2,
+      "max": 12,
+      "step": 1,
+      "default": 5,
+      "label": "Number of products to show"
+    }
+  ]
+}
+{% endschema %}
+
+{% assign current_product_id = product.id | default: "" %}
+{% assign fallback_products = section.settings.fallback_collection.products | limit: section.settings.number_of_products %}
+
+<div class="product-recommendations-root"
+     data-component="ProductRecommendations"
+     data-shop-domain="{{ shop.permanent_domain }}"
+     data-product-id="{{ current_product_id }}"
+     data-num-recommendations="{{ section.settings.number_of_products }}"
+>
+  {% comment %} Fallback products encoded as JSON for JS to use {% endcomment %}
+  <script type="application/json" data-fallback-products>
+    {
+      "products": [
+        {% for product in fallback_products %}
+          {
+            "id": {{ product.id | json }},
+            "title": {{ product.title | json }},
+            "handle": {{ product.handle | json }},
+            "price": {{ product.price | money_without_currency | times: 1.0 | json }},
+            "imageUrl": {{ product.featured_image | image_url: width: 300 | json }}
+          }{% unless forloop.last %},{% endunless %}
+        {% endfor %}
+      ]
+    }
+  </script>
+</div>

@@ -1,0 +1,131 @@
+trigger:
+  - master
+
+variables:
+  # Build Configuration
+  buildConfiguration: 'Release'
+
+  # Azure Container Registry
+  # NOTE: Replace with your Azure DevOps service connection names
+  dockerRegistryServiceConnection: 'YOUR_ACR_SERVICE_CONNECTION'
+  acrLoginServer: 'your-registry.azurecr.io'
+  imageName: 'your-backend-image'
+
+  # Azure Container App
+  # NOTE: Replace with your Azure resource names
+  azureSubscription: 'YOUR_AZURE_SERVICE_CONNECTION'
+  resourceGroup: 'your-resource-group'
+  containerAppName: 'your-container-app'
+
+stages:
+  - stage: Build
+    displayName: 'Build and Package'
+    jobs:
+      - job: BuildJob
+        displayName: 'Build Application'
+        pool:
+          name: 'MyAgentPool'
+        steps:
+          - task: DotNetCoreCLI@2
+            displayName: 'Install EF Tools'
+            inputs:
+              command: 'custom'
+              custom: 'tool'
+              arguments: 'install --global dotnet-ef'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Generate Migration Script'
+            inputs:
+              command: 'custom'
+              custom: 'ef'
+              arguments: 'migrations script --idempotent --output "$(Build.ArtifactStagingDirectory)/migrate.sql" --project ForesightDAL/ForesightDAL.csproj --startup-project ForesightAPIs/ForesightAPIs.csproj'
+
+          - task: CopyFiles@2
+            displayName: 'Copy Migration Script'
+            inputs:
+              SourceFolder: '$(Build.ArtifactStagingDirectory)'
+              Contents: 'migrate.sql'
+              TargetFolder: 'ForesightAPIs'
+
+          - task: Docker@2
+            displayName: 'Build and Push Docker Image'
+            inputs:
+              containerRegistry: '$(dockerRegistryServiceConnection)'
+              repository: '$(imageName)'
+              command: 'buildAndPush'
+              Dockerfile: '**/Dockerfile'
+              buildContext: '$(Build.SourcesDirectory)'
+              tags: |
+                $(Build.BuildId)
+                latest
+
+  - stage: Deploy
+    displayName: 'Deploy'
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - deployment: Deploy
+        displayName: 'Deploy Container App'
+        pool:
+          name: 'MyAgentPool'
+        environment: 'production'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureCLI@2
+                  displayName: 'Deploy and Configure'
+                  inputs:
+                    azureSubscription: '$(azureSubscription)'
+                    scriptType: 'pscore'
+                    scriptLocation: 'inlineScript'
+                    inlineScript: |
+                      $ErrorActionPreference = "Stop"
+                      Write-Host "Starting deployment..."
+
+                      # Configure environment variables
+                      # NOTE: Replace with your actual values and use Azure Pipeline variables for secrets
+                      $envVars = @(
+                          "ASPNETCORE_ENVIRONMENT=Production",
+                          "ASPNETCORE_URLS=http://+:8080",
+                          "Frontend__Url=https://your-frontend-url.com",
+                          "Shopify__ClientId=$(SHOPIFY_CLIENT_ID)",
+                          "Shopify__ClientSecret=$(SHOPIFY_CLIENT_SECRET)",
+                          "ConnectionStrings__DefaultConnection=Server=tcp:your-sql-server.database.windows.net,1433;Initial Catalog=your-database;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;",
+                          "DB_SERVER=your-sql-server.database.windows.net",
+                          "DB_NAME=your-database",
+                          "DB_AUTH_TYPE=AAD_DEFAULT"
+                      ) | ForEach-Object { "`"$_`"" }
+
+                      # Assign managed identity
+                      Write-Host "Configuring managed identity..."
+                      $identity = az containerapp identity assign `
+                          --name "$env:containerAppName" `
+                          --resource-group "$env:resourceGroup" `
+                          --system-assigned `
+                          --query principalId `
+                          --output tsv
+
+                      if ($identity) {
+                          Write-Host "Setting up SQL permissions..."
+                          az sql server ad-admin create `
+                              --display-name "Container App Identity" `
+                              --object-id $identity `
+                              --resource-group "$env:resourceGroup" `
+                              --server-name "your-sql-server"
+                      }
+
+                      # Update container app
+                      Write-Host "Updating container app..."
+                      az containerapp update `
+                          --name "$env:containerAppName" `
+                          --resource-group "$env:resourceGroup" `
+                          --image "$env:acrLoginServer/$env:imageName:$env:BUILD_BUILDID" `
+                          --set-env-vars $($envVars -join " ")
+
+                      # Run migrations
+                      Write-Host "Running migrations..."
+                      az containerapp exec `
+                          --name "$env:containerAppName" `
+                          --resource-group "$env:resourceGroup" `
+                          --command "/app/run-migrations.sh"

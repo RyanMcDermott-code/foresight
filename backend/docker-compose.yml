@@ -1,0 +1,54 @@
+version: '3.8'
+services:
+  foresightapis:
+    image: foresightapis-local
+    build:
+      context: .
+      dockerfile: ForesightAPIs/Dockerfile
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:8080
+      # SECURITY: Use environment variables or .env file for credentials in production
+      - ConnectionStrings__DefaultConnection=Server=sqlserver;Database=ForesightDB;User Id=sa;Password=Your_Strong_Password_123!;TrustServerCertificate=True;MultipleActiveResultSets=true
+    ports:
+      - "8080:8080"
+    networks:
+      - foresight-local
+    depends_on:
+      - tensorflow
+
+  tensorflow:
+    build:
+      context: .
+      dockerfile: ./Dockerfile.python
+    volumes:
+      - ./ForesightDAL/Tensorflow:/usr/src/app/python
+    networks:
+      - foresight-local
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      - ACCEPT_EULA=Y
+      # SECURITY: Change this password before deployment
+      - MSSQL_SA_PASSWORD=Your_Strong_Password_123!
+      - MSSQL_PID=Developer
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqldata:/var/opt/mssql
+    networks:
+      - foresight-local
+    healthcheck:
+      test: /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "Your_Strong_Password_123!" -Q "SELECT 1" -b -o /dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  foresight-local:
+    driver: bridge
+
+volumes:
+  sqldata:

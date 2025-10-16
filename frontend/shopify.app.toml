@@ -1,0 +1,42 @@
+# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+# IMPORTANT: Replace placeholder values with your actual Shopify app configuration
+
+client_id = "YOUR_SHOPIFY_CLIENT_ID"
+name = "foresight"
+handle = "foresight-app"
+application_url = "https://your-app-url.example.com"
+embedded = true
+
+[build]
+automatically_update_urls_on_dev = true
+dev_store_url = "your-store.myshopify.com"
+include_config_on_deploy = true
+
+[access_scopes]
+# Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
+scopes = "read_customers,read_orders,read_products,write_customers,write_orders,write_products"
+
+[auth]
+redirect_urls = [
+  "https://your-app-url.example.com/auth/callback",
+  "https://your-app-url.example.com/auth/shopify/callback",
+  "https://your-app-url.example.com/api/auth/callback"
+]
+
+[webhooks]
+api_version = "2024-10"
+
+  [[webhooks.subscriptions]]
+  uri = "https://your-app-url.example.com/webhooks/customers/data_request"
+  compliance_topics = [ "customers/data_request" ]
+
+  [[webhooks.subscriptions]]
+  uri = "https://your-app-url.example.com/webhooks/customers/redact"
+  compliance_topics = [ "customers/redact" ]
+
+  [[webhooks.subscriptions]]
+  uri = "https://your-app-url.example.com/webhooks/shop/redact"
+  compliance_topics = [ "shop/redact" ]
+
+[pos]
+embedded = false
